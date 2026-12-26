@@ -696,8 +696,14 @@ open class WebGpuViewer(
      * that page broke. Defaults to 1 - page 0 is the cover, and pairs with nothing.
      */
     private fun spreadStartIndex(chapterId: Long?, index: Int): Int {
-        val lone = synchronized(lock) { loneIndices[chapterId]?.lower(index) } ?: return 1
-        return lone + 1
+        val lone = synchronized(lock) { loneIndices[chapterId]?.lower(index) }
+        return if (lone != null) {
+            lone + 1
+        } else if (webgpuPaged.page.dualPageOffset) {
+            1
+        } else {
+            0
+        }
     }
 
     /** Registers whether [page] stands alone, for [spreadStartIndex]. Must hold [lock]. */

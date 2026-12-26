@@ -143,11 +143,19 @@ class PagerPageHolder(
         val streamFn = page.stream ?: return
 
         try {
+            val isDualPage = viewer.isDualPageActive
             val buffer = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
             // Splitting, merging and sampling the background decode the image, which is CPU work
             val (source, isAnimated, background) = withContext(Dispatchers.Default) {
-                val source = viewer.simplePaged.processPagedImage(item, buffer, viewer is L2RPagerViewer) {
-                    viewer.onPageSplit(item, it)
+                val source = if (isDualPage) {
+                    if (ImageUtil.isWideImage(buffer)) {
+                        viewer.onWidePageDetected(item)
+                    }
+                    buffer
+                } else {
+                    viewer.simplePaged.processPagedImage(item, buffer, viewer is L2RPagerViewer) {
+                        viewer.onPageSplit(item, it)
+                    }
                 }
                 val isAnimated = ImageUtil.isAnimatedAndSupported(source)
                 val background = if (!isAnimated && viewer.general.automaticBackground) {
@@ -166,7 +174,7 @@ class PagerPageHolder(
                         minimumScaleType = viewer.paged.page.imageScaleType.value,
                         cropBorders = viewer.paged.page.cropBorders,
                         zoomStartPosition = viewer.imageZoomType,
-                        landscapeZoom = viewer.paged.page.landscapeZoom,
+                        landscapeZoom = viewer.paged.page.landscapeZoom && !isDualPage,
                     ),
                 )
                 if (!isAnimated) {

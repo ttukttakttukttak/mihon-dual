@@ -116,6 +116,12 @@ internal fun WebGpuViewerSettings(viewModel: ReaderSettingsViewModel) {
                 )
             }
         }
+        if (dualPageView != ReaderPreferences.DualPageView.NEVER) {
+            CheckboxItem(
+                label = stringResource(MR.strings.pref_dual_page_offset),
+                pref = viewModel.preferences.dualPageOffset,
+            )
+        }
     }
 
     if (!isPaged) {

@@ -207,17 +207,37 @@ data object SettingsReaderScreen : SearchableSettings {
     private fun getPagedGroup(readerPreferences: ReaderPreferences): Preference.PreferenceGroup {
         val navModePref = readerPreferences.navigationModePager
         val imageScaleTypePref = readerPreferences.imageScaleType
+        val dualPageViewPref = readerPreferences.dualPageView
         val dualPageSplitPref = readerPreferences.dualPageSplitPaged
         val rotateToFitPref = readerPreferences.dualPageRotateToFit
 
         val navMode by navModePref.collectAsState()
         val imageScaleType by imageScaleTypePref.collectAsState()
+        val dualPageView by dualPageViewPref.collectAsState()
         val dualPageSplit by dualPageSplitPref.collectAsState()
         val rotateToFit by rotateToFitPref.collectAsState()
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pager_viewer),
             preferenceItems = listOf(
+                Preference.PreferenceItem.ListPreference(
+                    preference = dualPageViewPref,
+                    entries = ReaderPreferences.DualPageView.entries
+                        .associateWith { stringResource(it.titleRes) },
+                    title = stringResource(MR.strings.pref_dual_page_view),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.dualPageOffset,
+                    title = stringResource(MR.strings.pref_dual_page_offset),
+                    subtitle = stringResource(MR.strings.pref_dual_page_offset_summary),
+                    visible = dualPageView != ReaderPreferences.DualPageView.NEVER,
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.dualPageCenterSingle,
+                    title = stringResource(MR.strings.pref_dual_page_center_single),
+                    subtitle = stringResource(MR.strings.pref_dual_page_center_single_summary),
+                    visible = dualPageView != ReaderPreferences.DualPageView.NEVER,
+                ),
                 Preference.PreferenceItem.ListPreference(
                     preference = navModePref,
                     entries = ReaderPreferences.TapZones

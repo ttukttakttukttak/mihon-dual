@@ -15,6 +15,7 @@ data class WebGpuPagedSettings(
      */
     data class Page(
         val dualPageView: ReaderPreferences.DualPageView,
+        val dualPageOffset: Boolean,
         val transitionAnimation: ReaderPreferences.TransitionAnimation,
         val transitionAnimationDual: ReaderPreferences.TransitionAnimation,
         val cutoutMode: ReaderPreferences.CutoutMode,

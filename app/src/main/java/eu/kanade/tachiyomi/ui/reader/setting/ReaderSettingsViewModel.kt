@@ -160,12 +160,18 @@ class ReaderSettingsViewModel(
         preferences.dualPageInvertPaged,
         preferences.dualPageRotateToFit,
         preferences.dualPageRotateToFitInvert,
+        preferences.dualPageView,
+        preferences.dualPageOffset,
+        preferences.dualPageCenterSingle,
     ) {
         SimplePagedSettings(
             dualPageSplit = dualPageSplitPaged.get(),
             dualPageInvert = dualPageInvertPaged.get(),
             dualPageRotateToFit = dualPageRotateToFit.get(),
             dualPageRotateToFitInvert = dualPageRotateToFitInvert.get(),
+            dualPageView = dualPageView.get(),
+            dualPageOffset = dualPageOffset.get(),
+            dualPageCenterSingle = dualPageCenterSingle.get(),
         )
     }
 
@@ -203,6 +209,7 @@ class ReaderSettingsViewModel(
      */
     val webgpuPaged = settings(
         preferences.dualPageView,
+        preferences.dualPageOffset,
         preferences.transitionAnimation,
         preferences.transitionAnimationDual,
         preferences.cutoutMode,
@@ -219,6 +226,7 @@ class ReaderSettingsViewModel(
         WebGpuPagedSettings(
             page = WebGpuPagedSettings.Page(
                 dualPageView = dualPageView.get(),
+                dualPageOffset = dualPageOffset.get(),
                 transitionAnimation = transitionAnimation.get(),
                 transitionAnimationDual = transitionAnimationDual.get(),
                 cutoutMode = cutoutMode.get(),

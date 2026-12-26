@@ -20,9 +20,11 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
+import eu.kanade.tachiyomi.ui.reader.model.ReaderItemPair
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.GeneralSettings
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.PagedSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView.ZoomStartPosition
@@ -66,6 +68,17 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      */
     val simplePaged: SimplePagedSettings
         get() = settingsViewModel.simplePaged.value
+
+    private var viewportIsWide: Boolean? = null
+
+    val isDualPageActive: Boolean
+        get() = when (simplePaged.dualPageView) {
+            ReaderPreferences.DualPageView.NEVER -> false
+            ReaderPreferences.DualPageView.ALWAYS -> true
+            ReaderPreferences.DualPageView.WIDE -> viewportIsWide ?: activity.resources.configuration.let {
+                it.screenWidthDp > it.screenHeightDp
+            }
+        }
 
     /**
      * Settings shared by every viewer, like allow taps or page transitions.
@@ -126,15 +139,44 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
             )
             activity.onViewerTap(pos)
         }
-        pager.longTapListener = f@{
+        pager.longTapListener = f@{ event ->
             if (activity.viewModel.state.value.menuVisible || general.longTapEnabled) {
                 val item = adapter.items.getOrNull(pager.currentItem)
-                if (item is ReaderPage) {
-                    activity.onPageLongTap(item)
+                val tappedPage = when {
+                    item is ReaderPage -> item
+                    item is ReaderItemPair && item.second != null && pager.width > 0 -> {
+                        val viewPosition = IntArray(2)
+                        pager.getLocationOnScreen(viewPosition)
+                        val viewPositionRelativeToWindow = IntArray(2)
+                        pager.getLocationInWindow(viewPositionRelativeToWindow)
+                        val xFraction = (event.rawX - viewPosition[0] + viewPositionRelativeToWindow[0]) / pager.width
+                        val isLeftHalf = xFraction < 0.5f
+                        if (isReversed) {
+                            if (isLeftHalf) item.second else item.first
+                        } else {
+                            if (isLeftHalf) item.first else item.second
+                        }
+                    }
+                    item is ReaderItemPair -> item.first
+                    else -> null
+                }
+                if (tappedPage != null) {
+                    activity.onPageLongTap(tappedPage)
                     return@f true
                 }
             }
             false
+        }
+
+        pager.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val width = right - left
+            val height = bottom - top
+            if (width <= 0 || height <= 0) return@addOnLayoutChangeListener
+            val wasActive = isDualPageActive
+            viewportIsWide = width > height
+            if (wasActive != isDualPageActive) {
+                pager.post { refreshAdapter(rebuildItems = true) }
+            }
         }
 
         settingsViewModel.general.collectChanges(scope) { old, new ->
@@ -144,7 +186,14 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         }
         settingsViewModel.simplePaged.collectChanges(scope) { old, new ->
             if (old != null) {
-                refreshAdapter()
+                val dualPageChanged = old.dualPageView != new.dualPageView ||
+                    old.dualPageOffset != new.dualPageOffset ||
+                    old.dualPageCenterSingle != new.dualPageCenterSingle
+                if (dualPageChanged) {
+                    refreshAdapter(rebuildItems = true)
+                } else {
+                    refreshAdapter()
+                }
             }
             if (old?.dualPageSplit != new.dualPageSplit && !new.dualPageSplit) {
                 cleanupPageSplit()
@@ -177,8 +226,8 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         val pageFilter = remember(filter) { filter?.asAndroidColorFilter() }
         SideEffect {
             pageColorFilter = pageFilter
-            // The pager keeps every page it holds as a child.
-            pager.children.filterIsInstance<PagerPageHolder>().forEach { it.pageColorFilter = pageFilter }
+            // The pager keeps every page it holds as a direct child or nested in a pair holder.
+            allPageHolders().forEach { it.pageColorFilter = pageFilter }
         }
         AndroidView(
             factory = { context -> DisallowInterceptBarrier(context).apply { addView(pager) } },
@@ -187,21 +236,56 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     }
 
     override fun zoomBy(factor: Float, focus: Offset) {
-        val holder = (tracker.currentPage as? ReaderPage)?.let(::getPageHolder) ?: return
+        val pageX = focus.x + pager.scrollX
+        val pageY = focus.y + pager.scrollY
+        val holder = when (val item = tracker.currentPage) {
+            is ReaderPage -> getPageHolder(item)
+            is ReaderItemPair -> {
+                val holders = currentHoldersVisualOrder()
+                holders.firstOrNull { h ->
+                    val left = h.left + ((h.parent as? PagerPagePairHolder)?.left ?: 0)
+                    pageX >= left && pageX <= left + h.width
+                } ?: holders.firstOrNull()
+            }
+            else -> null
+        } ?: return
+        val parent = holder.parent as? PagerPagePairHolder
         holder.zoomBy(
             factor = factor,
-            x = focus.x + pager.scrollX - holder.left,
-            y = focus.y + pager.scrollY - holder.top,
+            x = pageX - holder.left - (parent?.left ?: 0),
+            y = pageY - holder.top - (parent?.top ?: 0),
         )
+    }
+
+    private fun allPageHolders(): Sequence<PagerPageHolder> = sequence {
+        for (child in pager.children) {
+            when (child) {
+                is PagerPageHolder -> yield(child)
+                is PagerPagePairHolder -> yieldAll(child.children.filterIsInstance<PagerPageHolder>())
+            }
+        }
     }
 
     /**
      * Returns the PagerPageHolder for the provided page
      */
     private fun getPageHolder(page: ReaderPage): PagerPageHolder? =
-        pager.children
-            .filterIsInstance(PagerPageHolder::class.java)
-            .firstOrNull { it.item == page }
+        allPageHolders().firstOrNull { it.item == page }
+
+    private fun currentHoldersVisualOrder(): List<PagerPageHolder> {
+        return when (val item = tracker.currentPage) {
+            is ReaderPage -> listOfNotNull(getPageHolder(item))
+            is ReaderItemPair -> {
+                val orderedPages = if (isReversed) {
+                    listOfNotNull(item.second, item.first)
+                } else {
+                    listOfNotNull(item.first, item.second)
+                }
+                orderedPages.mapNotNull(::getPageHolder)
+            }
+            else -> emptyList()
+        }
+    }
 
     /**
      * Tells this viewer to set the given [chapters] as active. If the pager is currently idle,
@@ -239,7 +323,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      * Tells this viewer to move to the given [page].
      */
     override fun moveToPage(page: ReaderPage) {
-        val position = adapter.items.indexOf(page)
+        val position = pagerItems.findPositionOf(page)
         if (position != -1) {
             val currentPosition = pager.currentItem
             pager.setCurrentItem(position, true)
@@ -266,9 +350,13 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      */
     private fun moveRight() {
         if (pager.currentItem != adapter.count - 1) {
-            val holder = (tracker.currentPage as? ReaderPage)?.let(::getPageHolder)
-            if (holder != null && paged.navigateToPan && holder.canPanRight()) {
-                holder.panRight()
+            val pannableHolder = if (paged.navigateToPan) {
+                currentHoldersVisualOrder().firstOrNull { it.canPanRight() }
+            } else {
+                null
+            }
+            if (pannableHolder != null) {
+                pannableHolder.panRight()
             } else {
                 pager.setCurrentItem(pager.currentItem + 1, general.usePageTransitions)
             }
@@ -280,9 +368,13 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      */
     private fun moveLeft() {
         if (pager.currentItem != 0) {
-            val holder = (tracker.currentPage as? ReaderPage)?.let(::getPageHolder)
-            if (holder != null && paged.navigateToPan && holder.canPanLeft()) {
-                holder.panLeft()
+            val pannableHolder = if (paged.navigateToPan) {
+                currentHoldersVisualOrder().asReversed().firstOrNull { it.canPanLeft() }
+            } else {
+                null
+            }
+            if (pannableHolder != null) {
+                pannableHolder.panLeft()
             } else {
                 pager.setCurrentItem(pager.currentItem - 1, general.usePageTransitions)
             }
@@ -293,11 +385,33 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      * Resets the adapter in order to recreate all the views. Used when a image configuration is
      * changed.
      */
-    private fun refreshAdapter() {
-        val currentItem = pager.currentItem
-        adapter.refresh()
-        pager.adapter = adapter
-        pager.setCurrentItem(currentItem, false)
+    private fun refreshAdapter(rebuildItems: Boolean = false) {
+        if (rebuildItems) {
+            pager.removeOnPageChangeListener(pagerListener)
+            val targetPosition = adapter.rebuild(isDualPageActive, simplePaged.dualPageOffset) ?: pager.currentItem
+            adapter.refresh()
+            pager.adapter = adapter
+            pager.setCurrentItem(targetPosition.coerceIn(0, (adapter.count - 1).coerceAtLeast(0)), false)
+            pager.addOnPageChangeListener(pagerListener)
+            tracker.onPageChange(pager.currentItem)
+        } else {
+            val currentItem = pager.currentItem
+            adapter.refresh()
+            pager.adapter = adapter
+            pager.setCurrentItem(currentItem.coerceIn(0, (adapter.count - 1).coerceAtLeast(0)), false)
+        }
+    }
+
+    fun onWidePageDetected(page: ReaderPage) {
+        activity.runOnUiThread {
+            pager.removeOnPageChangeListener(pagerListener)
+            val update = adapter.onWidePageDetected(page)
+            update?.position?.let { pager.setCurrentItem(it, false) }
+            pager.addOnPageChangeListener(pagerListener)
+            if (update != null) {
+                tracker.onPageChange(pager.currentItem)
+            }
+        }
     }
 
     fun onPageSplit(currentPage: ReaderPage, newPage: InsertPage) {

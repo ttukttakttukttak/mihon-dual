@@ -68,6 +68,28 @@ internal fun ColumnScope.ReadingModePage(viewModel: ReaderSettingsViewModel) {
 private fun ColumnScope.PagerViewerSettings(viewModel: ReaderSettingsViewModel) {
     HeadingItem(MR.strings.pager_viewer)
 
+    val dualPageView by viewModel.preferences.dualPageView.collectAsState()
+    SettingsChipRow(MR.strings.pref_dual_page_view) {
+        ReaderPreferences.DualPageView.entries.forEach {
+            FilterChip(
+                selected = it == dualPageView,
+                onClick = { viewModel.preferences.dualPageView.set(it) },
+                label = { Text(stringResource(it.titleRes)) },
+            )
+        }
+    }
+
+    if (dualPageView != ReaderPreferences.DualPageView.NEVER) {
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_dual_page_offset),
+            pref = viewModel.preferences.dualPageOffset,
+        )
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_dual_page_center_single),
+            pref = viewModel.preferences.dualPageCenterSingle,
+        )
+    }
+
     val navigationModePager by viewModel.preferences.navigationModePager.collectAsState()
     val pagerNavInverted by viewModel.preferences.pagerNavInverted.collectAsState()
     TapZonesItems(

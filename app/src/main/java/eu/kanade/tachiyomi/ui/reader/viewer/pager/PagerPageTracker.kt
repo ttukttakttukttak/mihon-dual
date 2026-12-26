@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer.pager
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
+import eu.kanade.tachiyomi.ui.reader.model.ReaderItemPair
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import tachiyomi.core.common.util.system.logcat
@@ -20,7 +21,7 @@ class PagerPageTracker(
 ) {
 
     /**
-     * Currently active item. It can be a chapter page or a chapter transition.
+     * Currently active item. It can be a chapter page, a pair of pages, or a chapter transition.
      */
     var currentPage: Any? = null
         private set
@@ -61,32 +62,41 @@ class PagerPageTracker(
     }
 
     /**
-     * Called when a new page (either a [ReaderPage] or [ChapterTransition]) is marked as active
+     * Called when a new page (a [ReaderPage], [ReaderItemPair], or [ChapterTransition]) is marked as active
      */
     fun onPageChange(position: Int) {
         val page = items.items.getOrNull(position)
         if (page != null && currentPage != page) {
-            val allowPreload = checkAllowPreload(page as? ReaderPage)
+            val nextProgressPage = page.progressPage()
+            val prevProgressPage = currentPage.progressPage()
+            val allowPreload = checkAllowPreload(nextProgressPage)
             val forward = when {
-                currentPage is ReaderPage && page is ReaderPage -> {
+                prevProgressPage != null && nextProgressPage != null -> {
                     // if both pages have the same number, it's a split page with an InsertPage
-                    if (page.number == (currentPage as ReaderPage).number) {
+                    if (nextProgressPage.number == prevProgressPage.number) {
                         // the InsertPage is always the second in the reading direction
-                        page is InsertPage
+                        nextProgressPage is InsertPage
                     } else {
-                        page.number > (currentPage as ReaderPage).number
+                        nextProgressPage.number > prevProgressPage.number
                     }
                 }
-                currentPage is ChapterTransition.Prev && page is ReaderPage ->
+                currentPage is ChapterTransition.Prev && nextProgressPage != null ->
                     false
                 else -> true
             }
             currentPage = page
             when (page) {
                 is ReaderPage -> onReaderPageSelected(page, allowPreload, forward)
+                is ReaderItemPair -> onReaderPairSelected(page, allowPreload, forward)
                 is ChapterTransition -> onTransitionSelected(page)
             }
         }
+    }
+
+    private fun Any?.progressPage(): ReaderPage? = when (this) {
+        is ReaderPage -> this
+        is ReaderItemPair -> second ?: first
+        else -> null
     }
 
     private fun checkAllowPreload(page: ReaderPage?): Boolean {
@@ -96,13 +106,15 @@ class PagerPageTracker(
         // Initial opening - preload allowed
         if (currentPage == null) return true
 
+        val currentChapter = currentPage.progressPage()?.chapter
+
         // Allow preload for
         // 1. Going to next chapter from chapter transition
         // 2. Going between pages of same chapter
         // 3. Next chapter page
         return when (page.chapter) {
             (currentPage as? ChapterTransition.Next)?.to -> true
-            (currentPage as? ReaderPage)?.chapter -> true
+            currentChapter -> true
             items.nextTransition?.to -> true
             else -> false
         }
@@ -129,6 +141,22 @@ class PagerPageTracker(
         val inPreloadRange = pages.size - page.number < 5
         if (inPreloadRange && allowPreload && page.chapter == items.currentChapter) {
             logcat { "Request preload next chapter because we're at page ${page.number} of ${pages.size}" }
+            items.nextTransition?.to?.let(activity::requestPreloadChapter)
+        }
+    }
+
+    private fun onReaderPairSelected(pair: ReaderItemPair, allowPreload: Boolean, forward: Boolean) {
+        val progressPage = pair.second ?: pair.first
+        val pages = progressPage.chapter.pages ?: return
+        logcat { "onReaderPairSelected: ${progressPage.number}/${pages.size}" }
+        activity.onPageSelected(progressPage)
+
+        onPageHolderSelected(pair.first, forward)
+        pair.second?.let { onPageHolderSelected(it, forward) }
+
+        val inPreloadRange = pages.size - progressPage.number < 5
+        if (inPreloadRange && allowPreload && progressPage.chapter == items.currentChapter) {
+            logcat { "Request preload next chapter because we're at page ${progressPage.number} of ${pages.size}" }
             items.nextTransition?.to?.let(activity::requestPreloadChapter)
         }
     }
