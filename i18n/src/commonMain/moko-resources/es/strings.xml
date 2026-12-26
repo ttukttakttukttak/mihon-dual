@@ -876,4 +876,16 @@
     <string name="ext_malformed_message">Falta información de esta extensión que la aplicación necesita para poder cargarla.</string>
     <string name="ext_confirm_uninstall">Desinstalar esta extensión?</string>
     <string name="ext_not_loaded_details">Por qué no está cargado</string>
+    <string name="ext_not_loaded">No se ha cargado</string>
+    <string name="ext_copy_stacktrace">Copiar stack trace</string>
+    <string name="ext_filtered_message">El aviso de contenido de esta extensión no corresponde a uno de los que elegiste cargar, por lo que sus fuentes no están disponibles.</string>
+    <string name="ext_unsigned_message">Esta extensión no está firmada, por lo que no hay ninguna firma con la que verificarla.</string>
+    <string name="ext_unsupported_install_message">Esta extensión se desarrolló para una versión de la biblioteca de extensiones que no es compatible con la versión actual de la aplicación, por lo que no se puede instalar.\n\nActualizar la aplicación podría resolver el problema. De lo contrario, tendrás que esperar a que haya una versión más reciente de la extensión.</string>
+    <string name="ext_load_failed_message">Esta extensión ha dado un error al cargarse, por lo que no hay ningún código fuente disponible.</string>
+    <string name="ext_info_warning">Advertencia</string>
+    <string name="ext_content_warning_safe">Seguro</string>
+    <string name="ext_content_warning_mixed">Mezclado</string>
+    <string name="ext_content_warning_nsfw">18+</string>
+    <string name="ext_content_warning_mixed_description">Las fuentes de esta extensión pueden contener tanto contenido apto para todos los públicos como contenido para mayores de 18 años.</string>
+    <string name="ext_content_warning_nsfw_description">Las fuentes de esta extensión se centran principalmente en contenidos para mayores de 18 años.</string>
 </resources>
